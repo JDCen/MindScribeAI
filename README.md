@@ -6,6 +6,26 @@ mediante una **arquitectura híbrida de dos capas LLM desacopladas**.
 
 Este `README.md` funciona como contrato de **Spec-Driven Development** para Cursor.
 
+## Current Status
+
+| Component | Status |
+|---|---|
+| WASAPI loopback capture | Working |
+| Azure Speech transcription | Working |
+| Azure AI Foundry (Refiner + Expert) | Working |
+| Ollama local provider | Implemented, untested |
+| Monica AI automation (Playwright) | In progress, not working yet |
+| Generic API / MCP / WebSocket providers | Implemented, partially tested |
+
+## Known Issues / Next Steps
+- [ ] Refiner receives the Expert system prompt (factory does not pass `role`)
+- [ ] Double refinement in `ask_llm`
+- [ ] UI updates from Azure SDK threads should use Qt signals
+- [ ] Automatic fallback to local provider
+- [ ] Validate Ollama end-to-end
+- [ ] Fix or drop the Monica provider
+- [ ] Check Limit context token in Expert rol 
+
 ---
 
 ## Tabla de Contenido
