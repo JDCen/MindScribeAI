@@ -10,14 +10,14 @@ from src.llm.monica_automation_provider import MonicaAutomationProvider
 
 class LLMProviderFactory:
     @staticmethod
-    def create(provider_name: str, config: LLMConfig) -> LLMProvider:
+    def create(provider_name: str, config: LLMConfig, role: str = "expert") -> LLMProvider:
         name = provider_name.lower().strip()
 
         if name == "local":
             return LocalLLMProvider(config)
 
         if name == "azure_foundry":
-            return AzureFoundryLLMProvider(config)
+            return AzureFoundryLLMProvider(config, role=role)
 
         if name == "monica_automation":
             return MonicaAutomationProvider(config)
@@ -35,8 +35,8 @@ class LLMProviderFactory:
 
     @staticmethod
     def create_refiner(config: LLMConfig) -> LLMProvider:
-        return LLMProviderFactory.create(config.refiner_provider, config)
+        return LLMProviderFactory.create(config.refiner_provider, config, role="refiner")
 
     @staticmethod
     def create_expert(config: LLMConfig) -> LLMProvider:
-        return LLMProviderFactory.create(config.expert_provider, config)
+        return LLMProviderFactory.create(config.expert_provider, config, role="expert")

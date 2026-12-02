@@ -32,7 +32,9 @@ def build_services(app_config: AppConfig, llm_config: LLMConfig):
     expert = LLMProviderFactory.create_expert(llm_config)
     orchestrator = HybridLLMOrchestrator(refiner=refiner, expert=expert)
 
-    audio_capture = WasapiLoopbackAudioCapture()
+    audio_capture = WasapiLoopbackAudioCapture(
+        output_device=app_config.audio_output_device,
+    )
     transcriber = AzureSpeechTranscriber(
         speech_key=app_config.azure_speech_key or "",
         region=app_config.azure_speech_region or "",
@@ -63,6 +65,7 @@ def main() -> int:
         orchestrator=orchestrator,
         llm_config=llm_config,
         llm_factory=LLMProviderFactory,
+        app_config=app_config,
     )
     window.show()
 

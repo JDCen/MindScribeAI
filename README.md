@@ -245,12 +245,31 @@ O desde la UI en tiempo de ejecución.
 Si el Expert falla, el sistema puede usar el Refiner como fallback.
 Si ambos fallan, el sistema usa el provider local (Ollama).
 
+## 5.6 Separación de capas (invariante)
+
+| Capa | Ruta | Puede importar de |
+|---|---|---|
+| UI | `src/ui/` | `src/services/`, tipos de `src/config.py` |
+| Servicios | `src/services/` | `src/audio/`, `src/transcription/`, `src/llm/` (interfaces y factory) |
+| LLM | `src/llm/` | SDKs externos; **sin** PyQt6 |
+| Infraestructura | `src/audio/`, `src/transcription/` | librerías de audio/Azure; **sin** UI ni providers concretos en UI |
+
+Reglas obligatorias:
+
+- `src/ui/` **nunca** importa `src/llm/*_provider.py` ni SDKs (`openai`, `playwright`, etc.).
+- La UI recibe servicios inyectados (`TranscriptionService`, `HybridLLMOrchestrator`, `LLMProviderFactory`).
+- Configuración global en `src/config.py` (`AppConfig`); configuración solo LLM en `src/llm/config.py` (`LLMConfig`).
+- Imports absolutos desde el paquete raíz: `from src.llm.factory import LLMProviderFactory`.
+- Logging con el módulo `logging` según `AppConfig.log_level`; evitar `print()` en código de producción.
+- Type hints en todas las interfaces públicas; modelos Pydantic v2 para `AppConfig` y `LLMConfig`.
+
 ---
 
 # 6. Stack Tecnológico
 
 ## Lenguaje Principal
-- Python 3.12
+- Python 3.11+ (probado con 3.11.15 en Windows)
+- Gestor de entorno recomendado: [uv](https://github.com/astral-sh/uv) 0.11.x
 
 ## UI
 - PyQt6
@@ -288,6 +307,9 @@ Si ambos fallan, el sistema usa el provider local (Ollama).
 ## Sistema Operativo
 - Windows 10 o Windows 11 (recomendado para WASAPI loopback).
 
+## Python
+- Python 3.11 o superior (3.11.15 verificado en el entorno de desarrollo).
+
 ## Hardware mínimo
 - CPU Intel i5 o AMD Ryzen 5.
 - 8 GB RAM.
@@ -315,16 +337,18 @@ Si ambos fallan, el sistema usa el provider local (Ollama).
 # 8. Estructura del Proyecto
 
 ````text
-meet-transcriber-llm/
+SpeechtoTextAIApp/          # <project-root> — nombre de carpeta local
 │
 ├── README.md
-├── requirements.txt
+├── plan.md                 # guía paso a paso de implementación (opcional)
+├── requirements.txt        # fuente de verdad de dependencias
 ├── .env.example
 ├── .gitignore
 │
 ├── src/
+│   ├── __init__.py         # necesario para python -m src.main
 │   ├── main.py
-│   ├── config.py
+│   ├── config.py           # AppConfig global (env → Pydantic)
 │   │
 │   ├── audio/
 │   │   ├── __init__.py
@@ -362,6 +386,8 @@ meet-transcriber-llm/
 │       └── widgets.py
 │
 └── tests/
+    ├── __init__.py
+    ├── conftest.py             # FakeLLMProvider y fixtures comunes
     ├── test_llm_factory.py
     ├── test_local_provider.py
     ├── test_azure_foundry_provider.py
@@ -369,6 +395,8 @@ meet-transcriber-llm/
     ├── test_generic_api_provider.py
     └── test_hybrid_orchestrator.py
 ````
+
+La UI (`src/ui/`) solo depende de `src/services/` y tipos de configuración; los proveedores LLM concretos viven en `src/llm/` y se instancian vía factory desde `src/main.py` o servicios, nunca desde widgets.
 
 ---
 
@@ -481,50 +509,85 @@ CUSTOM_PROTOCOL_TOKEN=internal_token
 ## 10.1 Clonar repositorio
 
 ````bash
-git clone https://github.com/your-user/meet-transcriber-llm.git
-cd meet-transcriber-llm
+git clone https://github.com/your-user/SpeechtoTextAIApp.git
+cd SpeechtoTextAIApp
 ````
 
 ## 10.2 Crear entorno virtual
 
-````bash
-python -m venv venv
+**Opción A — uv (recomendada)**
+
+````powershell
+uv venv .venv --python 3.11
+.\.venv\Scripts\activate
 ````
 
-Windows:
-````bash
-.\venv\Scripts\activate
+**Opción B — venv estándar**
+
+````powershell
+python3.11 -m venv .venv
+.\.venv\Scripts\activate
+python -m ensurepip --upgrade
 ````
 
-Linux/macOS:
+Linux/macOS (cualquiera de las opciones anteriores, adaptando rutas):
+
 ````bash
-source venv/bin/activate
+source .venv/bin/activate
 ````
 
 ## 10.3 Instalar dependencias
 
-````bash
-pip install --upgrade pip
-pip install -r requirements.txt
+Con **uv** (recomendado; el entorno `.venv` puede no incluir `pip`):
+
+````powershell
+uv pip install -r requirements.txt
 ````
+
+Con **pip** clásico (tras `ensurepip` si hace falta):
+
+````bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+````
+
+> **Nota:** `uv` es herramienta de gestión de entornos, no dependencia runtime de la app. Puede omitirse de `requirements.txt` en despliegues o moverse a `requirements-dev.txt`.
 
 ## 10.4 `requirements.txt`
 
+Fuente de verdad: el archivo [`requirements.txt`](requirements.txt) en la raíz del proyecto.
+Versiones alineadas con Python 3.11:
+
 ````text
-azure-cognitiveservices-speech==1.38.0
-PyQt6==6.6.1
-qasync==0.27.1
+# UI
+PyQt6==6.11.0
+PyQt6-Qt6==6.11.1
+PyQt6_sip==13.11.1
+qasync==0.28.0
+
+# Config
+python-dotenv==1.2.2
+pydantic==2.7.4
+
+# Audio
 soundcard==0.4.2
 pyaudio==0.2.14
-requests==2.31.0
-httpx==0.27.0
-python-dotenv==1.0.1
-pydantic==2.7.1
+
+# Transcripción (≥1.48.2 evita fallos CRL en Windows)
+azure-cognitiveservices-speech>=1.48.2
+
+# LLM / HTTP
+httpx==0.27.2
+openai==1.30.5
 websockets==12.0
-openai==1.30.0
 playwright==1.44.0
-pytest==8.2.0
-pytest-asyncio==0.23.6
+
+# Utilidades
+requests==2.32.3
+
+# Testing (o requirements-dev.txt en producción)
+pytest==8.2.2
+pytest-asyncio==0.23.7
 respx==0.21.1
 ````
 
@@ -550,6 +613,14 @@ Cambiar de vuelta a `MONICA_HEADLESS=true`.
 # 11. Ejecución
 
 ## 11.1 Ejecutar aplicación
+
+Desde la raíz del proyecto, use el intérprete del entorno virtual (recomendado en Windows si `activate` falla por ExecutionPolicy):
+
+````powershell
+.\.venv\Scripts\python.exe -m src.main
+````
+
+Con el venv activado:
 
 ````bash
 python -m src.main
@@ -633,12 +704,16 @@ def get_default_speaker():
 
 Archivo: `src/audio/wasapi_loopback_capture.py`
 
+La clase concreta **debe heredar** `AudioCapture` para que `TranscriptionService` pueda intercambiar implementaciones.
+
 ````python
 import soundcard as sc
 from typing import Iterator
 
+from src.audio.audio_capture import AudioCapture
 
-class WasapiLoopbackAudioCapture:
+
+class WasapiLoopbackAudioCapture(AudioCapture):
     def __init__(
         self,
         sample_rate: int = 16000,
@@ -704,12 +779,16 @@ class Transcriber(ABC):
 
 Archivo: `src/transcription/azure_speech_transcriber.py`
 
+La clase concreta **debe heredar** `Transcriber` (misma regla que `AudioCapture` en §12.3).
+
 ````python
 import azure.cognitiveservices.speech as speechsdk
 from typing import Callable, Optional
 
+from src.transcription.base import Transcriber
 
-class AzureSpeechTranscriber:
+
+class AzureSpeechTranscriber(Transcriber):
     def __init__(self, speech_key: str, region: str, language: str = "es-CO"):
         self.on_partial_result: Optional[Callable[[str], None]] = None
         self.on_final_result: Optional[Callable[[str], None]] = None
@@ -1734,6 +1813,13 @@ class MainWindow(QMainWindow):
 > **Nota:** Usar `qasync` para integrar PyQt6 con asyncio correctamente.
 > En `src/main.py` inicializar el event loop con `qasync.QEventLoop`.
 
+## 22.3 Convenciones PyQt6 y threading
+
+- **Async en UI:** patrón obligatorio con `qasync.QEventLoop` y `asyncio.ensure_future()` en callbacks Qt; **no** usar `asyncio.run()` dentro de slots o señales.
+- **Inyección de dependencias:** `MainWindow(transcription_service, orchestrator, llm_config, llm_factory)` — la UI solo habla con servicios y la factory, nunca con providers concretos.
+- **Audio y transcripción:** `TranscriptionService` lee chunks en un hilo daemon; las actualizaciones de widgets deben ir por **señales Qt** (`pyqtSignal`) o `QMetaObject.invokeMethod`, nunca mutar la UI desde el hilo de captura o callbacks del SDK de Azure Speech.
+- **Imports:** absolutos desde `src.` (ej. `from src.services.hybrid_llm_orchestrator import HybridLLMOrchestrator`).
+
 ---
 
 # 23. Flujo de Uso
@@ -1892,10 +1978,13 @@ No subir al repositorio:
 
 ````text
 venv/
+.venv/
 .env
 .env.local
 __pycache__/
 *.pyc
+.pytest_cache/
+playwright-report/
 dist/
 build/
 *.log
@@ -2023,12 +2112,14 @@ async def test_orchestrator_set_provider_at_runtime():
 
 ## 26.3 Casos a cubrir
 
-- Crear cada provider desde la factory.
+- Crear cada provider desde la factory (`test_llm_factory.py`).
 - Provider inválido lanza `ValueError`.
-- Orquestador llama al Refiner antes que al Expert.
+- Orquestador llama al Refiner antes que al Expert (`test_hybrid_orchestrator.py`).
 - Cambio de provider en runtime funciona sin reiniciar.
 - Errores del provider se propagan con mensajes claros.
 - `refine_only` funciona de forma independiente.
+- Providers HTTP: `test_local_provider.py`, `test_generic_api_provider.py`, `test_azure_foundry_provider.py` (mocks con `respx`).
+- Monica: `test_monica_automation_provider.py` (mock de Playwright).
 
 ---
 
@@ -2151,13 +2242,15 @@ Debe tener:
 
 ````text
 Basándote en @README.md, crea pruebas unitarias con pytest en tests/:
+- conftest.py (FakeLLMProvider y fixtures comunes)
 - test_llm_factory.py
 - test_hybrid_orchestrator.py
 - test_local_provider.py (con mock HTTP usando respx)
 - test_azure_foundry_provider.py (con mock)
 - test_monica_automation_provider.py (con mock de Playwright)
+- test_generic_api_provider.py (con mock HTTP usando respx)
 
-Usa FakeLLMProvider para aislar el orquestador de los providers reales.
+Usa FakeLLMProvider en conftest.py para aislar el orquestador de los providers reales.
 ````
 
 ## 28.7 Implementar main.py con qasync

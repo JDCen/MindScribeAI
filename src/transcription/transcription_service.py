@@ -1,5 +1,8 @@
+import logging
 import threading
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 class TranscriptionService:
@@ -22,7 +25,13 @@ class TranscriptionService:
         self.transcriber.stop()
 
     def _audio_loop(self) -> None:
-        for chunk in self.audio_capture.read_chunks():
-            if not self.running:
-                break
-            self.transcriber.write_audio(chunk)
+        try:
+            for chunk in self.audio_capture.read_chunks():
+                if not self.running:
+                    break
+                self.transcriber.write_audio(chunk)
+        except Exception:
+            logger.exception(
+                "No se pudo abrir o mantener la captura loopback WASAPI. "
+                "Compruebe el dispositivo de salida predeterminado en Windows."
+            )

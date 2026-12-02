@@ -1,0 +1,13 @@
+venv/
+.venv/
+.env
+.env.local
+__pycache__/
+*.pyc
+.pytest_cache/
+playwright-report/
+dist/
+build/
+*.log
+.DS_Store
+web_session/

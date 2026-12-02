@@ -1,6 +1,8 @@
 import asyncio
+import logging
 from typing import Any
 
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -13,20 +15,27 @@ from PyQt6.QtWidgets import (
 
 from src.ui.widgets import PROVIDERS
 
+logger = logging.getLogger(__name__)
+
 
 class MainWindow(QMainWindow):
+    final_transcript_received = pyqtSignal(str)
+    partial_transcript_received = pyqtSignal(str)
+
     def __init__(
         self,
         transcription_service: Any,
         orchestrator: Any,
         llm_config: Any,
         llm_factory: Any,
+        app_config: Any = None,
     ):
         super().__init__()
         self.transcription_service = transcription_service
         self.orchestrator = orchestrator
         self.llm_config = llm_config
         self.llm_factory = llm_factory
+        self.app_config = app_config
 
         self.setWindowTitle("Real-Time Meet Transcriber & Hybrid LLM Assistant")
         self.resize(1400, 900)
@@ -63,10 +72,13 @@ class MainWindow(QMainWindow):
 
         self._build_layout()
 
+        self.final_transcript_received.connect(self.append_final_transcript)
+        self.partial_transcript_received.connect(self.append_partial_transcript)
+
         if hasattr(self.transcription_service, "transcriber"):
-            self.transcription_service.transcriber.set_on_final_result(
-                self.append_final_transcript
-            )
+            transcriber = self.transcription_service.transcriber
+            transcriber.set_on_final_result(self.final_transcript_received.emit)
+            transcriber.set_on_partial_result(self.partial_transcript_received.emit)
 
     def _build_layout(self) -> None:
         main = QVBoxLayout()
@@ -107,10 +119,22 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(container)
 
     def start_transcription(self) -> None:
-        self.transcription_service.start()
+        try:
+            if self.app_config is not None:
+                self.app_config.require_azure_speech()
+            self.transcription_service.start()
+        except Exception as exc:
+            logger.exception("Error al iniciar transcripción")
+            self.transcript_panel.append(f"❌ Error: {exc}")
 
     def stop_transcription(self) -> None:
         self.transcription_service.stop()
+
+    def append_partial_transcript(self, text: str) -> None:
+        cursor = self.transcript_panel.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        self.transcript_panel.setTextCursor(cursor)
+        self.transcript_panel.insertPlainText(f"… {text}")
 
     def append_final_transcript(self, text: str) -> None:
         self.transcript_panel.append(text)
